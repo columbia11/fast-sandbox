@@ -26,6 +26,7 @@ func TestGPUUpgradeDrainsOldPodWhenSurgeCannotGetGPU(t *testing.T) {
 		affinity  string
 		request   string
 		otherPod  bool
+		otherDone bool
 		wantDrain bool
 	}{
 		{name: "CPU upgrade waits", request: "1"},
@@ -34,6 +35,7 @@ func TestGPUUpgradeDrainsOldPodWhenSurgeCannotGetGPU(t *testing.T) {
 		{name: "replacement has affinity for another node", gpus: 1, affinity: "b", request: "1"},
 		{name: "old GPU alone is insufficient", gpus: 1, selector: "a", request: "2"},
 		{name: "another namespace keeps one GPU", gpus: 1, selector: "a", request: "2", otherPod: true},
+		{name: "completed Pod frees its GPU", gpus: 1, selector: "a", request: "2", otherPod: true, otherDone: true, wantDrain: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, c, _, pool := newDrainHarness(t, nil)
@@ -44,10 +46,14 @@ func TestGPUUpgradeDrainsOldPodWhenSurgeCannotGetGPU(t *testing.T) {
 			nodeGPUs := "1"
 			if tc.otherPod {
 				nodeGPUs = "2"
-				require.NoError(t, c.Create(t.Context(), &corev1.Pod{
+				other := &corev1.Pod{
 					ObjectMeta: metav1.ObjectMeta{Name: "other-workload", Namespace: "another-namespace"},
 					Spec:       corev1.PodSpec{NodeName: "node-a", Containers: []corev1.Container{{Name: "workload", Resources: gpuRequests("1")}}},
-				}))
+				}
+				if tc.otherDone {
+					other.Status.Phase = corev1.PodSucceeded
+				}
+				require.NoError(t, c.Create(t.Context(), other))
 			}
 			require.NoError(t, c.Create(t.Context(), &corev1.Node{
 				ObjectMeta: metav1.ObjectMeta{Name: "node-a", Labels: map[string]string{"gpu-node": "a"}},

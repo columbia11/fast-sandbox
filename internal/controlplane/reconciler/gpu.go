@@ -191,6 +191,10 @@ func gpuFitsAfterDrain(allocatable corev1.ResourceList, pods []corev1.Pod, old *
 			releasedGPU = used[nvidiaGPU]
 			continue
 		}
+		// kube-scheduler excludes terminal Pods from node capacity.
+		if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+			continue
+		}
 		used[corev1.ResourcePods] = *resource.NewQuantity(1, resource.DecimalSI)
 		for name, quantity := range used {
 			free := remaining[name]
